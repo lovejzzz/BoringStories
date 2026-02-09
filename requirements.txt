@@ -1,0 +1,18 @@
+# Core ML libraries
+torch>=2.0.0
+transformers>=4.35.0
+datasets>=2.14.0
+peft>=0.7.0
+accelerate>=0.24.0
+
+# Training utilities
+sentencepiece>=0.1.99
+protobuf>=3.20.0
+safetensors>=0.4.0
+
+# Data processing
+requests>=2.31.0
+tqdm>=4.66.0
+
+# Optional: GGUF export (requires llama.cpp)
+# Clone llama.cpp separately: https://github.com/ggerganov/llama.cpp
