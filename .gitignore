@@ -1,0 +1,21 @@
+# Model checkpoints (too large for GitHub)
+checkpoints/
+*.safetensors
+*.bin
+*.pt
+*.pth
+
+# Data files (can be regenerated)
+data/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# OS
+.DS_Store
+
+# Samples (generated output)
+samples/

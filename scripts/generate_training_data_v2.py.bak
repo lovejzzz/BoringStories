@@ -1,0 +1,977 @@
+#!/usr/bin/env python3
+"""
+Generate 1,500 boring stories in literary diary style for training.
+Template-based with massive variety to avoid repetition.
+"""
+
+import json
+import random
+from datetime import datetime, timedelta
+from pathlib import Path
+
+# ============================================================================
+# VOCABULARY POOLS
+# ============================================================================
+
+TIMES = [
+    "10:47 AM", "2:34 PM", "7:15 AM", "11:23 AM", "4:56 PM", "9:02 AM",
+    "1:18 PM", "6:41 AM", "3:29 PM", "8:07 AM", "12:52 PM", "5:33 PM",
+    "10:14 AM", "2:48 PM", "7:55 AM", "11:36 PM", "4:19 PM", "9:27 AM"
+]
+
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+MONTHS = ["January", "February", "March", "April", "May", "June",
+          "July", "August", "September", "October", "November", "December"]
+
+REALIZATION_VERBS = [
+    "came to me", "occurred to me", "settled over me", "dawned on me",
+    "arrived in my consciousness", "emerged in my thoughts", "manifested itself",
+    "presented itself", "crystallized", "became apparent", "revealed itself"
+]
+
+THOUGHT_VERBS = [
+    "considered", "pondered", "contemplated", "reflected on", "mulled over",
+    "thought about", "examined mentally", "turned over in my mind", "weighed"
+]
+
+MUNDANE_DESCRIPTORS = [
+    "slight", "small", "faint", "subtle", "mild", "modest", "gentle",
+    "quiet", "soft", "dim", "pale", "weak", "light", "minor"
+]
+
+INTENSITY_DESCRIPTORS = [
+    "particularly", "especially", "notably", "remarkably", "unusually",
+    "distinctly", "decidedly", "considerably", "substantially"
+]
+
+CONTAINERS = [
+    "mug", "cup", "glass", "bowl", "container", "vessel", "receptacle"
+]
+
+DECISION_WORDS = [
+    "decision", "choice", "determination", "conclusion", "resolution",
+    "commitment", "judgment call"
+]
+
+WALKING_VERBS = [
+    "walked", "moved", "proceeded", "advanced", "made my way", "traversed",
+    "navigated", "traveled", "went", "headed", "strode"
+]
+
+WAITING_DESCRIPTORS = [
+    "patient", "resigned", "neutral", "passive", "still", "quiet",
+    "motionless", "stationary", "inactive", "idle"
+]
+
+# ============================================================================
+# SENTENCE STRUCTURE TEMPLATES
+# ============================================================================
+
+def var_sentence_opener():
+    """Generate varied sentence openers."""
+    openers = [
+        "The thing is,", "What I noticed was", "In retrospect,", "Looking back,",
+        "The truth was,", "As it turned out,", "Somehow,", "For some reason,",
+        "Oddly enough,", "Strange to say,", "In a way,", "If I'm honest,"
+    ]
+    return random.choice(openers)
+
+def var_observation_frame():
+    """Frame for making an observation."""
+    frames = [
+        "I found myself noticing",
+        "It occurred to me that",
+        "I became aware of",
+        "I observed",
+        "What struck me was",
+        "I couldn't help but notice",
+        "My attention was drawn to"
+    ]
+    return random.choice(frames)
+
+def var_time_phrase():
+    """Generate varied time-passing phrases."""
+    phrases = [
+        "perhaps {n} minutes later",
+        "after what might have been {n} minutes",
+        "some {n} minutes afterward",
+        "{n} minutes passed before",
+        "it was roughly {n} minutes until"
+    ]
+    return random.choice(phrases).format(n=random.randint(2, 15))
+
+def var_uncertainty():
+    """Add uncertainty/vagueness."""
+    phrases = [
+        "I think", "perhaps", "maybe", "possibly", "probably", "I suppose",
+        "it seemed", "apparently", "presumably", "I'd guess"
+    ]
+    return random.choice(phrases)
+
+# ============================================================================
+# TOPIC CATEGORIES WITH SCENARIOS
+# ============================================================================
+
+TOPICS = {
+    "grocery_shopping": {
+        "title_templates": [
+            "AN AFTERNOON AT THE SUPERMARKET",
+            "THE WEEKLY GROCERY EXPEDITION",
+            "BUYING FOOD ON A {DAY}",
+            "A TRIP TO THE STORE",
+            "THE GROCERY RUN"
+        ],
+        "scenarios": [
+            "buying milk and bread", "selecting produce", "comparing prices",
+            "waiting in the checkout line", "forgetting the shopping list",
+            "choosing between brands", "navigating the aisles", "finding a cart",
+            "returning items to the wrong shelf", "checking expiration dates",
+            "dealing with a squeaky cart wheel", "selecting yogurt flavors",
+            "bagging groceries", "using self-checkout", "looking for parking"
+        ]
+    },
+    "laundry": {
+        "title_templates": [
+            "DOING THE LAUNDRY",
+            "WASH DAY",
+            "THE WEEKLY WASH",
+            "LAUNDRY ON {DAY}",
+            "CLOTHES AND DETERGENT"
+        ],
+        "scenarios": [
+            "sorting whites and colors", "folding towels", "losing a sock",
+            "waiting for the dryer", "discovering lint", "measuring detergent",
+            "untangling clothes", "carrying the basket upstairs",
+            "putting away clean clothes", "dealing with wrinkles",
+            "finding something in a pocket", "cleaning the lint trap"
+        ]
+    },
+    "commuting": {
+        "title_templates": [
+            "THE MORNING COMMUTE",
+            "DRIVING TO WORK",
+            "ON THE BUS",
+            "TRANSIT ON A {DAY}",
+            "THE DAILY JOURNEY"
+        ],
+        "scenarios": [
+            "sitting in traffic", "missing the bus", "waiting at a stoplight",
+            "listening to the radio", "watching other commuters",
+            "dealing with road construction", "parallel parking",
+            "paying for parking", "walking from the car", "finding a seat",
+            "reading on the train", "missing a turn", "merging lanes"
+        ]
+    },
+    "cooking": {
+        "title_templates": [
+            "MAKING DINNER",
+            "AN EVENING IN THE KITCHEN",
+            "PREPARING A MEAL",
+            "COOKING ON {DAY}",
+            "DINNER PREPARATIONS"
+        ],
+        "scenarios": [
+            "chopping vegetables", "waiting for water to boil",
+            "following a recipe", "improvising with ingredients",
+            "burning something slightly", "stirring a pot", "setting a timer",
+            "tasting to check seasoning", "cleaning as you go",
+            "reading the recipe wrong", "preheating the oven", "measuring spices"
+        ]
+    },
+    "waiting": {
+        "title_templates": [
+            "WAITING",
+            "THE ART OF WAITING",
+            "IN A WAITING ROOM",
+            "WAITING ON {DAY}",
+            "THE QUEUE"
+        ],
+        "scenarios": [
+            "at the doctor's office", "for an appointment", "in line at the post office",
+            "for a table at a restaurant", "at the DMV", "for a delayed train",
+            "for tech support", "for someone who's late", "at the pharmacy",
+            "for food to arrive", "for a delivery", "at a government office"
+        ]
+    },
+    "office_work": {
+        "title_templates": [
+            "A DAY AT THE OFFICE",
+            "OFFICE HOURS",
+            "WORK ON A {DAY}",
+            "AT MY DESK",
+            "THE WORKDAY"
+        ],
+        "scenarios": [
+            "attending a meeting", "sending emails", "organizing files",
+            "making coffee", "talking by the water cooler", "fixing the printer",
+            "sitting through a presentation", "eating lunch at desk",
+            "adjusting the chair height", "dealing with bad wifi",
+            "scheduling meetings", "reading corporate emails", "filing paperwork"
+        ]
+    },
+    "cleaning": {
+        "title_templates": [
+            "CLEANING THE HOUSE",
+            "VACUUMING",
+            "TIDYING UP",
+            "CLEANING ON {DAY}",
+            "DOMESTIC MAINTENANCE"
+        ],
+        "scenarios": [
+            "vacuuming the living room", "wiping counters", "doing dishes",
+            "taking out trash", "sweeping the floor", "dusting shelves",
+            "cleaning the bathroom", "organizing clutter", "mopping",
+            "washing windows", "emptying wastebaskets", "scrubbing the sink"
+        ]
+    },
+    "walking": {
+        "title_templates": [
+            "A WALK",
+            "WALKING ON {DAY}",
+            "AN AFTERNOON STROLL",
+            "PERAMBULATION",
+            "ON FOOT"
+        ],
+        "scenarios": [
+            "around the neighborhood", "to the store", "the dog",
+            "for exercise", "to clear my head", "nowhere in particular",
+            "the same route as always", "a different route", "in the park",
+            "in the rain", "avoiding puddles", "past familiar houses"
+        ]
+    },
+    "eating_out": {
+        "title_templates": [
+            "LUNCH OUT",
+            "AT A RESTAURANT",
+            "DINING ON {DAY}",
+            "EATING AWAY FROM HOME",
+            "A MEAL OUT"
+        ],
+        "scenarios": [
+            "studying the menu", "waiting for food", "making small talk with server",
+            "choosing between two dishes", "splitting the check",
+            "waiting for a table", "getting a refill", "deciding on a tip",
+            "reading while eating", "people watching", "using napkins"
+        ]
+    },
+    "mail": {
+        "title_templates": [
+            "CHECKING THE MAIL",
+            "THE DAILY MAIL",
+            "LETTERS AND CATALOGS",
+            "MAIL ON {DAY}",
+            "THE MAILBOX"
+        ],
+        "scenarios": [
+            "walking to the mailbox", "sorting junk mail", "opening bills",
+            "receiving a package", "dealing with catalogs", "ripping up credit card offers",
+            "finding nothing important", "getting a notification card",
+            "organizing mail by importance", "recycling envelopes"
+        ]
+    },
+    "coffee": {
+        "title_templates": [
+            "MAKING COFFEE",
+            "THE MORNING BREW",
+            "COFFEE ON {DAY}",
+            "CAFFEINE ACQUISITION",
+            "THE DAILY CUP"
+        ],
+        "scenarios": [
+            "grinding beans", "waiting for it to brew", "adding cream and sugar",
+            "microwaving cold coffee", "cleaning the pot", "measuring grounds",
+            "discovering you're out of filters", "trying a new blend",
+            "drinking it too hot", "waiting for it to cool", "spilling a bit"
+        ]
+    },
+    "dentist": {
+        "title_templates": [
+            "THE DENTIST APPOINTMENT",
+            "AT THE DENTIST",
+            "DENTAL VISIT ON {DAY}",
+            "TEETH CLEANING",
+            "THE DENTIST'S OFFICE"
+        ],
+        "scenarios": [
+            "sitting in the waiting room", "reading old magazines",
+            "the cleaning process", "choosing toothbrush colors", "rinsing",
+            "trying to answer questions with tools in mouth", "the fluoride treatment",
+            "making the next appointment", "paying at the front desk"
+        ]
+    },
+    "bookstore": {
+        "title_templates": [
+            "BROWSING A BOOKSTORE",
+            "AT THE BOOKSHOP",
+            "AMONG THE BOOKS",
+            "BOOKSTORE ON {DAY}",
+            "LITERARY BROWSING"
+        ],
+        "scenarios": [
+            "scanning spines", "reading back covers", "sitting in the cafe",
+            "trying to remember a title", "getting distracted by subjects",
+            "checking prices", "carrying too many books", "using the restroom",
+            "asking staff for help", "alphabetizing mentally", "leaving empty-handed"
+        ]
+    },
+    "bank": {
+        "title_templates": [
+            "AT THE BANK",
+            "BANKING ON {DAY}",
+            "A TRIP TO THE BANK",
+            "FINANCIAL ERRANDS",
+            "THE BANK VISIT"
+        ],
+        "scenarios": [
+            "waiting in line", "filling out a deposit slip", "using the ATM",
+            "talking to a teller", "taking a pen that doesn't work",
+            "counting cash", "getting a receipt", "updating address",
+            "dealing with fees", "watching security cameras", "taking a lollipop"
+        ]
+    },
+    "gas_station": {
+        "title_templates": [
+            "GETTING GAS",
+            "AT THE PUMP",
+            "FILLING UP",
+            "GAS STATION ON {DAY}",
+            "REFUELING"
+        ],
+        "scenarios": [
+            "swiping the card", "selecting octane", "watching the numbers",
+            "cleaning the windshield", "going inside to prepay",
+            "waiting for the pump", "getting gas on hands", "replacing the cap",
+            "checking tire pressure", "buying a drink inside"
+        ]
+    },
+    "haircut": {
+        "title_templates": [
+            "GETTING A HAIRCUT",
+            "AT THE BARBER",
+            "HAIRCUT ON {DAY}",
+            "THE SALON VISIT",
+            "TRIMMING"
+        ],
+        "scenarios": [
+            "explaining what you want", "sitting in the chair", "making small talk",
+            "watching in the mirror", "the awkward silence", "tipping",
+            "sweeping up hair", "waiting your turn", "looking at style books",
+            "not liking the result but saying it's fine"
+        ]
+    },
+    "lawn_mowing": {
+        "title_templates": [
+            "MOWING THE LAWN",
+            "YARD WORK",
+            "LAWN MAINTENANCE ON {DAY}",
+            "THE WEEKLY MOW",
+            "GRASS CUTTING"
+        ],
+        "scenarios": [
+            "starting the mower", "going in straight lines", "emptying the bag",
+            "hitting a stick", "avoiding the garden", "going around trees",
+            "dealing with thick patches", "finishing the edges", "putting it away",
+            "finding something in the grass", "sweating", "drinking water after"
+        ]
+    },
+    "pharmacy": {
+        "title_templates": [
+            "AT THE PHARMACY",
+            "PICKING UP PRESCRIPTIONS",
+            "PHARMACY VISIT ON {DAY}",
+            "THE DRUGSTORE",
+            "MEDICATION RETRIEVAL"
+        ],
+        "scenarios": [
+            "waiting for prescription", "browsing aisles", "comparing prices",
+            "talking to pharmacist", "showing ID", "reading warning labels",
+            "buying other items while there", "waiting in line", "giving birthday",
+            "checking insurance coverage", "getting a flu shot"
+        ]
+    },
+    "furniture_assembly": {
+        "title_templates": [
+            "ASSEMBLING FURNITURE",
+            "THE IKEA EXPERIENCE",
+            "FURNITURE ON {DAY}",
+            "CONSTRUCTION PROJECT",
+            "PUTTING TOGETHER A BOOKSHELF"
+        ],
+        "scenarios": [
+            "reading instructions", "sorting hardware", "missing a piece",
+            "using wrong screws", "tightening bolts", "having extra pieces",
+            "needing a different tool", "starting over", "asking for help",
+            "comparing pictures to reality", "dealing with cardboard", "organizing screws"
+        ]
+    },
+    "plants": {
+        "title_templates": [
+            "WATERING PLANTS",
+            "PLANT MAINTENANCE",
+            "GARDENING ON {DAY}",
+            "TENDING THE PLANTS",
+            "BOTANICAL CARE"
+        ],
+        "scenarios": [
+            "checking soil dryness", "removing dead leaves", "moving to sunlight",
+            "repotting", "measuring water", "checking for pests", "fertilizing",
+            "rotating pots", "cleaning leaves", "worrying about overwatering",
+            "naming plants", "talking to plants"
+        ]
+    },
+    "drawer_organizing": {
+        "title_templates": [
+            "ORGANIZING A DRAWER",
+            "DRAWER MAINTENANCE",
+            "THE JUNK DRAWER",
+            "ORGANIZING ON {DAY}",
+            "DECLUTTERING"
+        ],
+        "scenarios": [
+            "emptying contents", "finding old items", "throwing things away",
+            "making piles", "wiping out dust", "using dividers",
+            "putting everything back", "discovering forgotten items",
+            "debating what to keep", "organizing by category", "finding batteries"
+        ]
+    },
+    "dog_walking": {
+        "title_templates": [
+            "WALKING THE DOG",
+            "DOG WALK ON {DAY}",
+            "CANINE PERAMBULATION",
+            "THE DAILY DOG WALK",
+            "OUT WITH THE DOG"
+        ],
+        "scenarios": [
+            "picking up after the dog", "untangling the leash", "meeting other dogs",
+            "stopping at every tree", "being pulled", "waiting while dog sniffs",
+            "avoiding puddles", "greeting neighbors", "throwing a ball",
+            "keeping dog from eating things", "dealing with squirrels"
+        ]
+    },
+    "license_renewal": {
+        "title_templates": [
+            "RENEWING MY LICENSE",
+            "AT THE DMV",
+            "LICENSE RENEWAL ON {DAY}",
+            "DMV VISIT",
+            "BUREAUCRACY"
+        ],
+        "scenarios": [
+            "taking a number", "filling out forms", "waiting", "taking photo",
+            "reading eye chart", "paying fee", "getting temporary paper",
+            "watching others wait", "updating address", "signing forms",
+            "showing documents", "getting it laminated"
+        ]
+    },
+    "tv_choosing": {
+        "title_templates": [
+            "CHOOSING WHAT TO WATCH",
+            "BROWSING STREAMING SERVICES",
+            "TV ON {DAY}",
+            "THE VIEWING DECISION",
+            "CONTENT SELECTION"
+        ],
+        "scenarios": [
+            "scrolling through options", "reading descriptions", "watching trailers",
+            "giving up and choosing nothing", "rewatching something familiar",
+            "asking someone else to choose", "switching between services",
+            "adding to watchlist", "reading reviews", "checking runtime",
+            "starting something and changing mind"
+        ]
+    },
+    "sandwich_making": {
+        "title_templates": [
+            "MAKING A SANDWICH",
+            "SANDWICH CONSTRUCTION",
+            "LUNCH ON {DAY}",
+            "THE SANDWICH PROCESS",
+            "BREAD AND FILLING"
+        ],
+        "scenarios": [
+            "choosing bread", "spreading condiments", "layering ingredients",
+            "cutting diagonally", "dealing with ingredients falling out",
+            "toasting bread", "getting out all ingredients first",
+            "running out of something", "making it too tall", "wrapping it up",
+            "cleaning knife", "putting things away"
+        ]
+    },
+    "parallel_parking": {
+        "title_templates": [
+            "PARALLEL PARKING",
+            "PARKING ON {DAY}",
+            "THE PARKING ATTEMPT",
+            "STREET PARKING",
+            "MANEUVERING INTO A SPACE"
+        ],
+        "scenarios": [
+            "measuring with eyes", "backing up", "pulling forward again",
+            "adjusting mirrors", "checking distance from curb", "trying again",
+            "hoping no one is watching", "tapping the curb", "centering",
+            "leaving enough room", "giving up and finding different spot"
+        ]
+    },
+    "delivery_waiting": {
+        "title_templates": [
+            "WAITING FOR A DELIVERY",
+            "PACKAGE ANTICIPATION",
+            "DELIVERY ON {DAY}",
+            "EXPECTING A PACKAGE",
+            "THE WAIT"
+        ],
+        "scenarios": [
+            "checking tracking", "listening for trucks", "watching window",
+            "being home all day", "missing the delivery", "finding the note",
+            "watching tracking update", "hearing doorbell", "signing for it",
+            "wondering when it will come", "checking porch repeatedly"
+        ]
+    },
+    "email": {
+        "title_templates": [
+            "CHECKING EMAIL",
+            "THE INBOX",
+            "EMAIL ON {DAY}",
+            "ELECTRONIC CORRESPONDENCE",
+            "INBOX MANAGEMENT"
+        ],
+        "scenarios": [
+            "deleting spam", "marking as read", "organizing folders",
+            "unsubscribing", "drafting responses", "archiving old emails",
+            "searching for something", "flagging for later", "emptying trash",
+            "reading newsletters", "dealing with attachments"
+        ]
+    },
+    "keys_searching": {
+        "title_templates": [
+            "LOOKING FOR MY KEYS",
+            "THE LOST KEYS",
+            "SEARCHING ON {DAY}",
+            "WHERE ARE THE KEYS",
+            "KEY HUNT"
+        ],
+        "scenarios": [
+            "checking pockets", "looking in usual spot", "retracing steps",
+            "checking coat", "looking under things", "moving cushions",
+            "finding them where you looked before", "checking car",
+            "emptying bag", "giving up and finding them later"
+        ]
+    },
+    "thermostat": {
+        "title_templates": [
+            "ADJUSTING THE THERMOSTAT",
+            "TEMPERATURE CONTROL",
+            "CLIMATE ON {DAY}",
+            "THE THERMOSTAT",
+            "HEATING AND COOLING"
+        ],
+        "scenarios": [
+            "deciding if it's too cold", "changing by one degree", "changing it back",
+            "checking current temperature", "programming schedule",
+            "debating with others", "listening to system turn on",
+            "walking to check it", "wondering if it's working", "reading manual"
+        ]
+    }
+}
+
+# ============================================================================
+# NARRATIVE TEMPLATES
+# ============================================================================
+
+class NarrativeTemplate:
+    """A template for generating a narrative section."""
+    
+    def __init__(self, name, structure):
+        self.name = name
+        self.structure = structure
+    
+    def generate(self, context):
+        """Generate text from this template given context."""
+        paragraphs = []
+        for para_template in self.structure:
+            if callable(para_template):
+                paragraphs.append(para_template(context))
+            else:
+                paragraphs.append(para_template.format(**context))
+        return "\n\n".join(paragraphs)
+
+# Template functions for variety
+def opening_realization(ctx):
+    verb = random.choice(REALIZATION_VERBS)
+    time = random.choice(TIMES)
+    container = random.choice(CONTAINERS)
+    
+    templates = [
+        f"The thought {verb} at {time}, while I was {ctx['opening_activity']}. I say \"thought,\" though that suggests something {random.choice(['sudden', 'deliberate', 'purposeful', 'significant'])}, and this was neither. It was more of a {random.choice(['gradual acknowledgment', 'slow recognition', 'dawning awareness', 'creeping realization'])}, the way you might {random.choice(['become conscious of a sound', 'notice a change in temperature', 'become aware of your own breathing', 'realize you have been doing something unconsciously'])}.",
+        
+        f"At {time}, I {random.choice(['found myself', 'happened to be', 'was standing', 'sat there'])} {ctx['opening_location']}, and the {random.choice(['realization', 'thought', 'awareness', 'understanding'])} {verb} that {ctx['main_realization']}. {random.choice(['Not dramatically', 'Not suddenly', 'Not with any fanfare', 'Without ceremony'])}, you understand. Just a quiet {random.choice(['acknowledgment', 'recognition', 'acceptance', 'understanding'])} of something that {random.choice(['needed doing', 'required attention', 'had been put off', 'could no longer be ignored'])}.",
+        
+        f"I had been {ctx['opening_activity']} for {random.choice(['perhaps twenty minutes', 'some time now', 'longer than I realized', 'what felt like hours'])} when it {verb}. {ctx['main_realization'].capitalize()}. The thought arrived {random.choice(['without preamble', 'unbidden', 'quietly', 'matter-of-factly'])}, settling into my {random.choice(['consciousness', 'awareness', 'mind', 'thoughts'])} like {random.choice(['dust motes in sunlight', 'sediment in still water', 'leaves on a lawn', 'snow on a windshield'])}."
+    ]
+    
+    return random.choice(templates)
+
+def describe_object_condition(ctx):
+    descriptors = random.sample(MUNDANE_DESCRIPTORS, 3)
+    
+    templates = [
+        f"The {ctx['object']} had a certain {descriptors[0]} quality to it, a {descriptors[1]} {random.choice(['resignation', 'weariness', 'tiredness', 'fatigue'])} in the way {ctx['object_detail']}. There were no {random.choice(['catastrophic failures', 'dramatic problems', 'obvious issues', 'glaring defects'])}, nothing that {random.choice(['screamed', 'demanded', 'required', 'necessitated'])} immediate {random.choice(['action', 'attention', 'replacement', 'intervention'])}. But there was {random.choice(['something', 'an element', 'a quality', 'an aspect'])} that {random.choice(['nagged at me', 'bothered me slightly', 'I could not ignore', 'drew my attention'])}.",
+        
+        f"{var_observation_frame()} the {ctx['object']}. {random.choice(['Not anything dramatic', 'Nothing significant', 'Nothing major', 'Not particularly notable'])}, just {ctx['object_detail']}. The kind of {descriptors[2]} {random.choice(['wear', 'deterioration', 'aging', 'decline'])} that {random.choice(['accumulates', 'develops', 'appears', 'manifests'])} so {random.choice(['gradually', 'slowly', 'incrementally', 'subtly'])} you {random.choice(['barely notice', 'hardly register it', 'scarcely see it happening', 'almost miss it entirely'])} until one day you {random.choice(['do', 'finally see it', 'become aware', 'take notice'])}.",
+        
+        f"I {random.choice(['examined', 'studied', 'looked at', 'considered'])} the {ctx['object']} with {random.choice(['mild interest', 'detached curiosity', 'passive attention', 'vague concern'])}. {ctx['object_detail'].capitalize()}. {random.choice(['It wasn\\'t broken', 'Nothing was wrong exactly', 'It still functioned', 'It still worked'])}. But there\\'s a difference between {random.choice(['functioning and thriving', 'working and working well', 'adequate and good', 'serviceable and satisfactory'])}, and this was {random.choice(['clearly', 'obviously', 'definitely', 'unmistakably']} in the former category."
+    ]
+    
+    return random.choice(templates)
+
+def decision_process(ctx):
+    decision_word = random.choice(DECISION_WORDS)
+    
+    templates = [
+        f"The {decision_word}, such as it was, formed {random.choice(['slowly', 'gradually', 'incrementally', 'over time'])}. {var_sentence_opener()} I could {random.choice(['continue as I was', 'maintain the status quo', 'keep things unchanged', 'leave well enough alone'])}. The {ctx['object']} was {random.choice(['functionally adequate', 'serviceable', 'sufficient', 'good enough'])}. But {random.choice(['something in me', 'some part of my mind', 'an impulse I couldn\\'t name', 'a vague dissatisfaction'])} {random.choice(['wanted', 'desired', 'preferred', 'sought'])} {ctx['desired_outcome']}.",
+        
+        f"I {random.choice(THOUGHT_VERBS)} this {ctx['situation']} with what I can only describe as {random.choice(['mild concern', 'passive interest', 'detached consideration', 'vague attention'])}. The thought process went something like this: {ctx['internal_monologue']}. The {decision_word} had already been made in that {random.choice(['vague', 'indefinite', 'uncertain', 'ambiguous'])}, non-committal way that so many of {random.choice(['life\\'s minor decisions', 'these small choices', 'mundane determinations', 'everyday judgments'])} are made.",
+        
+        f"There was no {random.choice(['dramatic moment', 'sudden clarity', 'flash of insight', 'decisive instant'])}. Just a {random.choice(['slow', 'gradual', 'creeping', 'incremental'])} {random.choice(['acceptance', 'acknowledgment', 'recognition', 'understanding'])} that I would {ctx['action']}. {var_uncertainty().capitalize()}, the entire {random.choice(['endeavor', 'enterprise', 'undertaking', 'expedition'])} would consume {ctx['time_estimate']}, time that might otherwise be spent {random.choice(['doing nothing', 'reading', 'resting', 'existing peacefully'])}. But I would go. The {decision_word} was made."
+    ]
+    
+    return random.choice(templates)
+
+def travel_description(ctx):
+    walk_verb = random.choice(WALKING_VERBS)
+    
+    templates = [
+        f"The {random.choice(['journey', 'trip', 'drive', 'walk'])} to {ctx['destination']} took {random.choice([var_time_phrase(), ctx.get('travel_time', 'several minutes')])}. I {walk_verb} {random.choice(['with purpose', 'deliberately', 'mechanically', 'automatically'])}, {random.choice(['barely registering', 'hardly noticing', 'scarcely aware of', 'not really seeing'])} the {random.choice(['familiar scenery', 'usual landmarks', 'everyday sights', 'common features'])} that {random.choice(['passed by', 'surrounded me', 'lined the route', 'marked the way'])}. {ctx.get('travel_detail', '')}",
+        
+        f"I made my way toward {ctx['destination']}, {random.choice(['moving through space', 'covering distance', 'traversing the intervening area', 'crossing the gap'])} with {random.choice(['practiced efficiency', 'automatic movements', 'unconscious competence', 'mindless routine'])}. {random.choice(['The route was familiar', 'I had done this before', 'This was known territory', 'I knew the way'])}—{ctx.get('travel_detail', '')}. Everything {random.choice(['exactly as expected', 'precisely as it always was', 'unchanged from before', 'the same as ever'])}.",
+        
+        f"{walk_verb.capitalize()} to {ctx['destination']}, I {random.choice(['noticed', 'observed', 'registered', 'became aware of'])} {ctx.get('travel_detail', 'the details of the journey')}. {var_sentence_opener()} {random.choice(['this was neither interesting nor uninteresting', 'I felt neither engaged nor bored', 'my mind was neither active nor passive', 'I was neither present nor absent'])}. Just {random.choice(['moving through space', 'existing in transit', 'being in motion', 'occupying time'])}."
+    ]
+    
+    return random.choice(templates)
+
+def waiting_reflection(ctx):
+    wait_desc = random.choice(WAITING_DESCRIPTORS)
+    
+    templates = [
+        f"There's a particular quality to waiting in {ctx['location']} that's different from other kinds of waiting. You're not waiting for {random.choice(['something important', 'news', 'a significant event', 'anything meaningful'])}. You're waiting for {ctx['waiting_for']}. And yet you still have to wait, to {random.choice(['stand there', 'sit there', 'remain there', 'exist there'])} in a state of {random.choice(['suspended animation', 'passive anticipation', 'neutral expectancy', 'quiet patience'])}, and {random.choice(['time passes differently', 'minutes feel longer', 'consciousness shifts', 'awareness changes'])}.",
+        
+        f"I waited with {wait_desc} {random.choice(['resignation', 'acceptance', 'patience', 'equanimity'])}. {var_observation_frame()} {ctx.get('observation', 'the space around me')}. {random.choice(['Others', 'People', 'Fellow humans', 'Strangers'])} were {random.choice(['also waiting', 'engaged in the same activity', 'sharing this experience', 'doing likewise'])}, each {random.choice(['lost in their own thoughts', 'checking their phones', 'staring into space', 'occupying themselves'])}, and we formed a {random.choice(['temporary community', 'loose collective', 'accidental gathering', 'circumstantial group'])} of {random.choice(['waiters', 'the patient', 'those in limbo', 'the suspended'])}.",
+        
+        f"The waiting {random.choice(['stretched', 'extended', 'continued', 'persisted'])}. {var_time_phrase().capitalize()}, then {random.choice(['longer', 'more time', 'additional minutes', 'further waiting'])}. I {random.choice(['occupied myself', 'passed the time', 'filled the minutes', 'managed the interval'])} by {ctx.get('waiting_activity', 'examining my surroundings')}. {var_sentence_opener()} waiting is {random.choice(['fundamentally', 'essentially', 'basically', 'ultimately'])} about {random.choice(['surrendering control', 'accepting powerlessness', 'acknowledging limitation', 'embracing passivity'])}. You cannot {random.choice(['hurry it', 'accelerate it', 'influence it', 'change it'])}. You can only {random.choice(['endure', 'persist', 'continue', 'remain']}."
+    ]
+    
+    return random.choice(templates)
+
+def interaction_description(ctx):
+    templates = [
+        f"{random.choice(['A person', 'Someone', 'An individual', 'A stranger'])} {random.choice(['approached', 'appeared', 'materialized', 'presented themselves'])}. {ctx.get('person_description', 'They looked professional.')} \"{ctx.get('dialogue', 'Can I help you?')}\" they {random.choice(['said', 'asked', 'offered', 'inquired'])}, with {random.choice(['practiced pleasantness', 'professional courtesy', 'rehearsed politeness', 'mechanical friendliness'])}. I {random.choice(['responded', 'replied', 'answered', 'said'])} {ctx.get('response', 'something appropriate')}, and we {random.choice(['engaged in', 'performed', 'executed', 'conducted'])} the {random.choice(['ritual', 'dance', 'routine', 'transaction'])} of {ctx['interaction_type']}.",
+        
+        f"The {random.choice(['exchange', 'interaction', 'conversation', 'communication'])} that followed was {random.choice(['brief', 'efficient', 'functional', 'perfunctory'])}. {ctx.get('dialogue_sequence', 'Words were exchanged.')} {random.choice(['Neither of us', 'We both', 'Each of us', 'We simultaneously'])} {random.choice(['seemed particularly invested', 'appeared deeply engaged', 'demonstrated real enthusiasm', 'showed genuine interest'])}, yet we {random.choice(['completed the process', 'fulfilled our roles', 'executed the necessary steps', 'performed our parts'])} with {random.choice(['adequate competence', 'sufficient skill', 'reasonable proficiency', 'acceptable ability'])}.",
+        
+        f"I {random.choice(['found myself', 'ended up', 'was', 'stood there'])} {random.choice(['talking to', 'interacting with', 'engaged with', 'in conversation with'])} {ctx.get('person_description', 'someone')}. {var_sentence_opener()} {random.choice(['most human interactions', 'many conversations', 'these exchanges', 'such communications'])} {random.choice(['follow scripts', 'use templates', 'rely on patterns', 'employ formulas'])}. {ctx.get('interaction_observation', 'We said the expected things.'))} It was {random.choice(['neither pleasant nor unpleasant', 'unremarkable', 'ordinary', 'typical'])}."
+    ]
+    
+    return random.choice(templates)
+
+def sensory_detail(ctx):
+    sense = random.choice(['smell', 'sound', 'sight', 'touch', 'feel'])
+    descriptor = random.choice(MUNDANE_DESCRIPTORS)
+    
+    templates = [
+        f"The {sense} was {descriptor}. {ctx.get('sensory_detail', 'Barely noticeable, really.')} {var_sentence_opener()} {random.choice(['sensory experiences', 'perceptions', 'impressions', 'stimuli'])} in {random.choice(['mundane places', 'ordinary spaces', 'everyday locations', 'common environments'])} have a kind of {random.choice(['muted quality', 'subdued character', 'dampened nature', 'softened aspect'])}, as if {random.choice(['the world itself', 'reality', 'existence', 'the environment'])} {random.choice(['knows', 'understands', 'recognizes', 'acknowledges'])} that {random.choice(['nothing dramatic', 'nothing significant', 'nothing important', 'nothing remarkable'])} is happening here.",
+        
+        f"I {random.choice(['noticed', 'became aware of', 'registered', 'perceived'])} {ctx.get('sensory_detail', f'a {descriptor} {sense}')}. {random.choice(['Not intensely', 'Not dramatically', 'Not particularly', 'Not especially'])}, just {random.choice(['enough to register', 'sufficient to notice', 'adequate to perceive', 'barely enough to detect'])}. {var_observation_frame()} how {ctx.get('sensory_observation', f'{sense}s in places like this blend together')}.",
+        
+        f"{ctx.get('sensory_detail', f'The {sense} was present').capitalize()}, {descriptor} and {random.choice(['unremarkable', 'ordinary', 'common', 'typical'])}. {var_sentence_opener()} we {random.choice(['adapt to', 'adjust to', 'accommodate', 'normalize'])} {random.choice(['our surroundings', 'the environment', 'the sensory landscape', 'ambient conditions'])} so {random.choice(['quickly', 'rapidly', 'swiftly', 'fast'])} that {random.choice(['noticing becomes effort', 'awareness requires work', 'perception needs intention', 'observation demands focus'])}."
+    ]
+    
+    return random.choice(templates)
+
+def internal_monologue(ctx):
+    templates = [
+        f"I {random.choice(THOUGHT_VERBS)} {ctx.get('topic', 'the situation')} while {ctx.get('activity', 'standing there')}. {random.choice(['The thoughts', 'My mind', 'These reflections', 'These musings'])} {random.choice(['wandered', 'drifted', 'meandered', 'roamed'])} from {ctx.get('thought_a', 'one thing')} to {ctx.get('thought_b', 'another')}, {random.choice(['touching on', 'brushing against', 'glancing off', 'skimming over'])} {random.choice(['deeper questions', 'larger issues', 'bigger concerns', 'broader topics'])} without {random.choice(['ever fully engaging', 'truly grappling', 'really addressing', 'actually confronting'])} them.",
+        
+        f"{var_sentence_opener()} {ctx.get('observation', 'there\\'s something oddly compelling about mundane tasks')}. {random.choice(['They require', 'They demand', 'They need', 'They call for'])} just enough {random.choice(['attention', 'focus', 'concentration', 'awareness'])} to {random.choice(['prevent', 'avoid', 'preclude', 'forestall'])} {random.choice(['boredom', 'distraction', 'mind-wandering', 'inattention'])}, but not so much that {random.choice(['deep thought', 'real reflection', 'genuine contemplation', 'serious pondering'])} is {random.choice(['impossible', 'prevented', 'blocked', 'prohibited'])}. {var_uncertainty().capitalize()}, this is {random.choice(['the ideal state', 'the perfect balance', 'the sweet spot', 'the optimal condition'])} for {random.choice(['idle reflection', 'casual thought', 'passive musing', 'gentle contemplation'])}.",
+        
+        f"My mind {random.choice(['occupied itself', 'kept itself busy', 'filled the time', 'passed the minutes'])} with {ctx.get('thought_topic', 'random observations')}. {var_observation_frame()} {ctx.get('meta_observation', 'how often our thoughts are less about the task at hand and more about the act of thinking itself')}. {random.choice(['We', 'I', 'People', 'Humans'])} {random.choice(['think about thinking', 'observe ourselves observing', 'consider our considerations', 'reflect on our reflections'])}, creating {random.choice(['layers', 'levels', 'strata', 'tiers'])} of {random.choice(['consciousness', 'awareness', 'cognition', 'thought'])} that {random.choice(['serve no clear purpose', 'accomplish nothing obvious', 'achieve no particular goal', 'fulfill no specific function'])}."
+    ]
+    
+    return random.choice(templates)
+
+def closing_reflection(ctx):
+    templates = [
+        f"The {ctx['task']} was {random.choice(['complete', 'finished', 'done', 'accomplished'])}. I had {random.choice(['come here', 'done this thing', 'completed the task', 'fulfilled the purpose'])} to {ctx['purpose']}, and I had {random.choice(['done so', 'accomplished it', 'succeeded', 'completed it'])}. {var_sentence_opener()} {ctx.get('closing_thought', 'most of life is like this')}. {random.choice(['Small tasks', 'Minor errands', 'Mundane activities', 'Ordinary actions'])} that {random.choice(['fill our days', 'occupy our time', 'constitute our existence', 'make up our lives')}.",
+        
+        f"{var_observation_frame()} the {ctx.get('final_observation', 'essential ordinariness of it all')}. {random.choice(['Nothing had changed', 'Everything was the same', 'The world continued', 'Life went on'])}. {ctx['time_passed']} had {random.choice(['elapsed', 'passed', 'gone by', 'transpired'])}, and I was {random.choice(['exactly where I started', 'essentially unchanged', 'fundamentally the same', 'more or less identical'])} except for {ctx.get('minor_change', 'this one small difference')}.",
+        
+        f"I {random.choice(['returned to', 'went back to', 'resumed', 'continued with'])} {ctx.get('next_activity', 'the rest of my day')}. The {ctx['task']} {random.choice(['faded from immediate thought', 'receded in consciousness', 'became memory', 'transformed into past'])}. {var_sentence_opener()} {random.choice(['this is the nature of', 'this is how', 'this is the character of', 'this is the quality of'])} {random.choice(['everyday existence', 'ordinary life', 'mundane reality', 'normal experience'])}. {random.choice(['Moments accumulate', 'Time passes', 'Events occur', 'Things happen'])}, {random.choice(['unremarkably', 'quietly', 'without fanfare', 'without notice'])}, and we {random.choice(['move through them', 'exist within them', 'inhabit them', 'occupy them']} with {random.choice(['passive acceptance', 'quiet acquiescence', 'gentle resignation', 'mild acknowledgment'])}."
+    ]
+    
+    return random.choice(templates)
+
+# ============================================================================
+# STORY GENERATOR
+# ============================================================================
+
+class StoryGenerator:
+    def __init__(self):
+        self.stories_generated = 0
+        self.topic_counts = {topic: 0 for topic in TOPICS.keys()}
+        
+    def generate_story(self):
+        """Generate a complete boring story."""
+        
+        # Select topic and scenario
+        topic = random.choice(list(TOPICS.keys()))
+        topic_data = TOPICS[topic]
+        scenario = random.choice(topic_data["scenarios"])
+        
+        self.topic_counts[topic] += 1
+        
+        # Generate date
+        day = random.choice(WEEKDAYS)
+        month = random.choice(MONTHS)
+        day_num = random.randint(1, 28)
+        
+        # Select title template
+        title_template = random.choice(topic_data["title_templates"])
+        title = title_template.replace("{DAY}", day.upper())
+        
+        # Build story
+        sections = []
+        
+        # Header
+        header = f"DIARY ENTRY: {day.upper()}, {month.upper()} {day_num}\n{title}"
+        header += "\n\n" + "═" * 75 + "\n"
+        sections.append(header)
+        
+        # Determine number of sections (4-7)
+        num_sections = random.randint(4, 7)
+        
+        # Generate section titles
+        section_templates = [
+            ["THE REALIZATION", "THE BEGINNING", "THE DECISION", "THE INITIAL THOUGHT"],
+            ["PREPARATION", "GETTING READY", "THE APPROACH", "PRELIMINARY STEPS"],
+            ["THE JOURNEY", "TRANSIT", "GETTING THERE", "THE ROUTE", "NAVIGATION"],
+            ["ARRIVAL", "THE LOCATION", "THE PLACE", "THE DESTINATION", "ENTERING"],
+            ["THE PROCESS", "THE ACTIVITY", "THE MAIN EVENT", "THE TASK", "EXECUTION"],
+            ["INTERACTION", "THE PEOPLE", "HUMAN CONTACT", "CONVERSATION", "THE EXCHANGE"],
+            ["COMPLETION", "FINISHING", "THE END", "CONCLUSION", "AFTERMATH"],
+            ["REFLECTION", "THE RETURN", "GOING HOME", "DEPARTURE", "EPILOGUE"],
+            ["OBSERVATION", "WAITING", "THE MIDDLE PART", "CONTINUATION", "MEANWHILE"]
+        ]
+        
+        roman = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
+        
+        for i in range(num_sections):
+            section_num = roman[i]
+            section_title = random.choice(section_templates[min(i, len(section_templates)-1)])
+            
+            # Generate 2-4 paragraphs per section
+            num_paragraphs = random.randint(2, 4)
+            paragraphs = []
+            
+            for _ in range(num_paragraphs):
+                # Vary paragraph types
+                para_type = random.choice([
+                    'description', 'reflection', 'action', 'sensory', 
+                    'internal', 'observation', 'dialogue'
+                ])
+                
+                paragraph = self.generate_paragraph(para_type, {
+                    'topic': topic,
+                    'scenario': scenario,
+                    'section_num': i,
+                    'total_sections': num_sections
+                })
+                
+                paragraphs.append(paragraph)
+            
+            section_text = f"{section_num}. {section_title}\n\n" + "\n\n".join(paragraphs)
+            sections.append(section_text)
+        
+        # Footer
+        sections.append("\n" + "═" * 75 + "\n")
+        
+        # Combine
+        story = "\n\n".join(sections)
+        
+        self.stories_generated += 1
+        return story
+    
+    def generate_paragraph(self, para_type, context):
+        """Generate a single paragraph of varied type."""
+        
+        if para_type == 'description':
+            templates = [
+                f"The {random.choice(['room', 'space', 'area', 'place', 'location'])} was {random.choice(['exactly as expected', 'unremarkable', 'ordinary', 'typical', 'standard'])}. {random.choice(['Walls', 'Surfaces', 'Features', 'Elements'])} in {random.choice(['neutral tones', 'muted colors', 'beige and gray', 'institutional shades'])}, {random.choice(['lighting', 'illumination', 'brightness'])} that was {random.choice(['neither too bright nor too dim', 'adequate but uninspiring', 'functional', 'sufficient'])}. Everything {random.choice(['designed for utility', 'optimized for function', 'built for purpose', 'made for use'])} rather than {random.choice(['beauty', 'aesthetics', 'pleasure', 'enjoyment'])}.",
+                
+                f"I {random.choice(['looked around', 'surveyed the area', 'took in the surroundings', 'observed the space'])} with {random.choice(['mild', 'passive', 'detached', 'neutral'])} {random.choice(['interest', 'curiosity', 'attention', 'regard'])}. {random.choice(['Others', 'People', 'Fellow humans', 'Other individuals'])} were {random.choice(['present', 'there', 'around', 'nearby'])}, each {random.choice(['occupied with', 'engaged in', 'focused on', 'attending to'])} their own {random.choice(['concerns', 'business', 'tasks', 'activities'])}. We {random.choice(['shared the space', 'coexisted', 'occupied the same area', 'were together'])} without {random.choice(['truly sharing it', 'real connection', 'meaningful interaction', 'actual communion'])}.",
+                
+                f"{var_observation_frame()} {random.choice(['small details', 'minor features', 'little things', 'subtle elements'])}: {random.choice(['a crack in the wall', 'a stain on the floor', 'a flickering light', 'a crooked sign', 'a worn patch', 'a faded color'])}. {var_sentence_opener()} these {random.choice(['imperfections', 'flaws', 'variations', 'irregularities'])} are what make {random.choice(['places real', 'spaces authentic', 'locations genuine', 'environments believable'])}. {random.choice(['Perfect spaces', 'Flawless places', 'Immaculate locations'])} would be {random.choice(['unsettling', 'uncanny', 'disturbing', 'unreal'])}."
+            ]
+            return random.choice(templates)
+        
+        elif para_type == 'reflection':
+            templates = [
+                f"{var_sentence_opener()} {random.choice(['there\\'s something', 'there\\'s a quality', 'there\\'s an aspect', 'there\\'s a character'])} to {context['scenario']} that {random.choice(['fascinates me', 'interests me', 'holds my attention', 'engages me'])} in a {random.choice(['quiet', 'subtle', 'understated', 'muted'])} way. {random.choice(['Not exciting', 'Not thrilling', 'Not dramatic'])}, {var_uncertainty()}, but {random.choice(['compelling nonetheless', 'interesting in its way', 'worthy of consideration', 'deserving of thought'])}. The {random.choice(['mundanity', 'ordinariness', 'everydayness', 'normalcy'])} is {random.choice(['the point', 'the appeal', 'the draw', 'the attraction'])}.",
+                
+                f"I {random.choice(THOUGHT_VERBS)} {random.choice(['the nature of', 'the character of', 'the quality of', 'the essence of'])} {context['scenario']}. {random.choice(['How many times', 'How often', 'How frequently'])} had I {random.choice(['done this', 'performed this task', 'engaged in this activity', 'executed this action'])} before? {random.choice(['Dozens', 'Hundreds', 'Countless times'])}. And yet {random.choice(['each time', 'every instance', 'on each occasion'])} was {random.choice(['slightly different', 'minutely varied', 'subtly unique', 'marginally distinct'])}. {random.choice(['Variation within repetition', 'Difference within sameness', 'Uniqueness within routine'])}, {random.choice(['the pattern of daily life', 'the rhythm of existence', 'the cadence of ordinary days'])}.",
+                
+                f"{var_observation_frame()} my own {random.choice(['thoughts', 'mental state', 'consciousness', 'awareness'])} as I {random.choice(['did this', 'performed this', 'engaged in this', 'executed this'])}. {random.choice(['Half-present', 'Partially aware', 'Semi-conscious', 'Vaguely attentive'])}, {random.choice(['going through motions', 'following patterns', 'executing routines', 'performing habits'])} that {random.choice(['required no thought', 'needed no attention', 'demanded no focus', 'called for no effort'])}. {var_sentence_opener()} {random.choice(['most of life', 'much of existence', 'the majority of our days'])} is like this: {random.choice(['automatic', 'habitual', 'routine', 'mechanical'])}."
+            ]
+            return random.choice(templates)
+        
+        elif para_type == 'action':
+            verb = random.choice(WALKING_VERBS)
+            templates = [
+                f"I {random.choice(['moved', 'proceeded', 'went', 'advanced'])} to {random.choice(['the next step', 'the following stage', 'what came next'])}. {random.choice(['This involved', 'This required', 'This meant', 'This necessitated'])} {random.choice(['simple actions', 'basic movements', 'straightforward steps', 'uncomplicated procedures'])}: {random.choice(['picking things up', 'putting things down', 'moving from here to there', 'touching objects', 'manipulating items'])}. {random.choice(['Each action', 'Every movement', 'All steps'])} {random.choice(['deliberate but not difficult', 'intentional but not complex', 'purposeful but not challenging'])}.",
+                
+                f"The {random.choice(['process', 'procedure', 'sequence', 'progression'])} {random.choice(['unfolded', 'proceeded', 'advanced', 'continued'])} {random.choice(['as expected', 'as anticipated', 'predictably', 'in the usual manner'])}. I {random.choice(['performed', 'executed', 'carried out', 'accomplished'])} {random.choice(['the necessary steps', 'the required actions', 'the expected movements', 'the standard procedures'])}, {random.choice(['neither quickly nor slowly', 'at a measured pace', 'with moderate speed', 'at a reasonable rate'])}. {var_uncertainty().capitalize()}, this was {random.choice(['the thousandth time', 'a repeat performance', 'familiar territory', 'well-worn ground'])}.",
+                
+                f"I {verb} {random.choice(['from point A to point B', 'between locations', 'through the space', 'across the area'])}. {random.choice(['My body knew', 'My muscles remembered', 'My movements recalled'])} {random.choice(['what to do', 'the pattern', 'the routine', 'the sequence'])}, {random.choice(['executing', 'performing', 'carrying out'])} {random.choice(['without conscious thought', 'on autopilot', 'automatically', 'reflexively'])}. {var_sentence_opener()} {random.choice(['efficiency', 'automaticity', 'habit', 'routine'])} is both {random.choice(['useful and unsettling', 'convenient and disturbing', 'practical and eerie', 'helpful and strange'])}."
+            ]
+            return random.choice(templates)
+        
+        elif para_type == 'sensory':
+            sense = random.choice(['smell', 'sound', 'temperature', 'texture', 'light'])
+            descriptor = random.choice(MUNDANE_DESCRIPTORS)
+            
+            templates = [
+                f"The {sense} was {descriptor}. {random.choice(['Barely noticeable', 'Hardly perceptible', 'Scarcely detectable', 'Just barely present'])}, really, but {random.choice(['there nonetheless', 'present all the same', 'existing regardless', 'there anyway'])}. {var_observation_frame()} how {sense}s in {random.choice(['these places', 'such spaces', 'locations like this', 'environments of this type'])} have a {random.choice(['neutral quality', 'bland character', 'unremarkable nature', 'forgettable aspect'])}, {random.choice(['designed to be ignored', 'meant to fade away', 'intended to disappear', 'built to be unnoticed'])}.",
+                
+                f"I {random.choice(['became aware of', 'noticed', 'registered', 'perceived'])} the {sense}—{descriptor}, {random.choice(['unremarkable', 'ordinary', 'typical', 'standard'])}. {random.choice(['It reminded me', 'It brought to mind', 'It called up', 'It evoked'])} {random.choice(['nothing in particular', 'no specific memory', 'no clear association', 'no distinct recollection'])}. Just a {random.choice(['vague', 'general', 'indefinite', 'nonspecific'])} {random.choice(['sense of familiarity', 'feeling of recognition', 'impression of knowing', 'awareness of similarity'])}.",
+                
+                f"{var_sentence_opener()} {sense}s {random.choice(['accumulate', 'layer', 'build up', 'combine'])} in {random.choice(['mundane spaces', 'ordinary places', 'everyday locations', 'common environments'])}. This one was {descriptor}, {random.choice(['mixing with', 'blending with', 'combining with', 'merging with'])} {random.choice(['others', 'different ones', 'additional impressions', 'further stimuli'])} to create {random.choice(['an overall impression', 'a general sense', 'a composite feeling', 'a total effect'])} that was {random.choice(['neither pleasant nor unpleasant', 'neutral', 'unremarkable', 'forgettable'])}."
+            ]
+            return random.choice(templates)
+        
+        elif para_type == 'internal':
+            templates = [
+                f"My mind {random.choice(['wandered', 'drifted', 'meandered', 'roamed'])} while I {random.choice(['stood there', 'waited', 'performed the task', 'went through the motions'])}. {random.choice(['Thoughts', 'Mental images', 'Internal observations', 'Cognitive processes'])} {random.choice(['about nothing in particular', 'without clear direction', 'without specific purpose', 'aimlessly'])}. {var_observation_frame()} {random.choice(['the mind\\'s tendency', 'consciousness\\' habit', 'thought\\'s inclination', 'awareness\\' pattern'])} to {random.choice(['fill empty moments', 'occupy vacant time', 'populate silence', 'furnish blankness'])} with {random.choice(['something, anything', 'random content', 'arbitrary material', 'whatever arises'])}.",
+                
+                f"I {random.choice(['found myself thinking', 'caught myself considering', 'noticed myself pondering', 'discovered myself contemplating'])} {random.choice(['abstract questions', 'philosophical matters', 'existential concerns', 'theoretical issues'])} that had {random.choice(['no bearing on', 'no connection to', 'no relevance to', 'no relation to'])} the {random.choice(['task at hand', 'present situation', 'current moment', 'immediate circumstance'])}. {var_sentence_opener()} {random.choice(['this is what minds do', 'this is how consciousness works', 'this is the nature of thought', 'this is thinking\\'s tendency'])}. {random.choice(['They wander', 'They drift', 'They roam', 'They meander'])}.",
+                
+                f"{var_uncertainty().capitalize()}, {random.choice(['I was overthinking', 'I was thinking too much', 'I was being too analytical', 'I was being too reflective'])} what should have been {random.choice(['simple', 'straightforward', 'uncomplicated', 'basic']}. But {var_sentence_opener()} {random.choice(['overthinking', 'excessive analysis', 'too much reflection', 'overabundant thought'])} is {random.choice(['also a way of being present', 'another form of attention', 'a type of engagement', 'a kind of awareness'])}. {random.choice(['Better to think too much', 'Preferable to over-analyze', 'Superior to over-consider'])} than {random.choice(['to sleepwalk through', 'to be unconscious of', 'to ignore entirely', 'to miss completely'])} {random.choice(['these moments', 'this experience', 'this existence', 'this life'])}."
+            ]
+            return random.choice(templates)
+        
+        elif para_type == 'observation':
+            templates = [
+                f"{var_observation_frame()} {random.choice(['other people', 'fellow humans', 'those around me', 'surrounding individuals'])}. {random.choice(['Each one', 'Every person', 'All of them'])} {random.choice(['occupied with', 'engaged in', 'focused on', 'attending to'])} their own {random.choice(['concerns', 'business', 'tasks', 'missions'])}. {random.choice(['A woman', 'A man', 'Someone', 'An individual'])} {random.choice(['checking their phone', 'reading something', 'waiting', 'talking quietly'])}. {random.choice(['Another', 'Someone else', 'A different person'])} {random.choice(['looking at nothing', 'staring into space', 'lost in thought', 'visibly tired'])}. We were {random.choice(['strangers sharing space', 'separate beings in proximity', 'individuals in accidental community', 'isolated together'])}.",
+                
+                f"The {random.choice(['environment', 'space', 'location', 'place'])} {random.choice(['continued', 'persisted', 'maintained', 'sustained'])} its {random.choice(['quiet existence', 'unremarkable being', 'ordinary presence', 'mundane reality'])} {random.choice(['around me', 'surrounding me', 'encompassing me', 'containing me'])}. {random.choice(['Nothing dramatic', 'Nothing significant', 'Nothing remarkable', 'Nothing noteworthy'])} {random.choice(['occurred', 'happened', 'transpired', 'took place'])}. {var_sentence_opener()} {random.choice(['most moments', 'the majority of time', 'the bulk of existence', 'most of life'])} is like this: {random.choice(['quiet', 'still', 'calm', 'peaceful'])} and {random.choice(['unremarkable', 'ordinary', 'mundane', 'normal'])}.",
+                
+                f"I {random.choice(['watched', 'observed', 'noted', 'registered'])} {random.choice(['small movements', 'minor actions', 'tiny events', 'little occurrences'])}: {random.choice(['someone adjusting their position', 'a door opening and closing', 'someone coughing', 'a slight shift in light', 'a brief sound', 'a momentary change'])}. {random.choice(['None of it', 'Nothing'])} {random.choice(['meant anything', 'signified anything', 'indicated anything', 'represented anything'])} {random.choice(['in particular', 'specific', 'significant', 'important'])}. Just {random.choice(['the flow of events', 'the stream of occurrence', 'the current of happening', 'the sequence of being'])} that {random.choice(['constitutes', 'makes up', 'forms', 'comprises'])} {random.choice(['existence', 'reality', 'life', 'experience'])}."
+            ]
+            return random.choice(templates)
+        
+        else:  # dialogue
+            templates = [
+                f"\"{random.choice(['Can I help you?', 'Next in line.', 'How are you today?', 'Find everything okay?', 'Will that be all?', 'Here you go.'])}\" {random.choice(['someone said', 'a voice offered', 'I heard', 'came the question'])}. I {random.choice(['responded', 'replied', 'answered', 'said'])} {random.choice(['something appropriate', 'the expected thing', 'what was necessary', 'the usual response'])}. The {random.choice(['exchange', 'interaction', 'conversation', 'communication'])} was {random.choice(['brief', 'short', 'minimal', 'concise'])}, {random.choice(['functional', 'practical', 'utilitarian', 'purpose-driven'])}. {random.choice(['Neither of us', 'We both', 'Each of us'])} {random.choice(['wanted', 'needed', 'expected', 'desired'])} {random.choice(['more than that', 'anything else', 'further interaction', 'additional conversation'])}.",
+                
+                f"Words were {random.choice(['exchanged', 'spoken', 'shared', 'communicated'])}. {random.choice(['Simple words', 'Basic language', 'Straightforward communication', 'Uncomplicated speech'])}, {random.choice(['serving their function', 'doing their job', 'fulfilling their purpose', 'accomplishing their goal'])}. I {random.choice(['said', 'spoke', 'uttered', 'voiced'])} what {random.choice(['was expected', 'was required', 'was appropriate', 'was necessary'])}, {random.choice(['heard', 'received', 'got', 'obtained'])} {random.choice(['the response', 'the reply', 'the answer', 'the return'])}. {random.choice(['Communication', 'Language', 'Speech', 'Discourse'])} {random.choice(['reduced to pure function', 'stripped of excess', 'minimized to essentials', 'pared to basics'])}.",
+                
+                f"The {random.choice(['person', 'individual', 'someone', 'they'])} {random.choice(['spoke to me', 'addressed me', 'talked to me', 'communicated with me'])}. I {random.choice(['listened', 'heard', 'attended', 'paid attention'])}, {random.choice(['nodded', 'responded', 'acknowledged', 'indicated understanding'])}. The {random.choice(['ritual', 'dance', 'performance', 'routine'])} of {random.choice(['social interaction', 'human communication', 'interpersonal exchange', 'conversational protocol'])} {random.choice(['played out', 'unfolded', 'transpired', 'occurred'])} {random.choice(['as it always does', 'as expected', 'predictably', 'in the usual way']}."
+            ]
+            return random.choice(templates)
+
+    def get_stats(self):
+        """Return generation statistics."""
+        return {
+            'total': self.stories_generated,
+            'topic_distribution': self.topic_counts
+        }
+
+# ============================================================================
+# MAIN
+# ============================================================================
+
+def main():
+    print("="*75)
+    print("BORING STORIES TRAINING DATA GENERATOR v2")
+    print("Procedural generation with high variety")
+    print("="*75)
+    print()
+    
+    # Create output directory
+    output_dir = Path.home() / "Projects" / "boring-papers" / "data"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    
+    # Initialize generator
+    generator = StoryGenerator()
+    
+    # Generate stories
+    num_stories = 1500
+    print(f"Generating {num_stories} stories...")
+    print()
+    
+    stories = []
+    
+    for i in range(num_stories):
+        if (i + 1) % 100 == 0:
+            print(f"  Generated {i + 1}/{num_stories} stories...")
+        
+        story = generator.generate_story()
+        stories.append(story)
+    
+    print()
+    print("Generation complete!")
+    print()
+    
+    # Calculate statistics
+    total_words = sum(len(story.split()) for story in stories)
+    avg_words = total_words / len(stories)
+    
+    stats = generator.get_stats()
+    
+    print(f"Total stories: {stats['total']}")
+    print(f"Average words per story: {avg_words:.0f}")
+    print()
+    print("Topic distribution:")
+    for topic, count in sorted(stats['topic_distribution'].items(), key=lambda x: x[1], reverse=True):
+        print(f"  {topic:.<30} {count:>4} ({count/stats['total']*100:.1f}%)")
+    print()
+    
+    # Save full dataset
+    full_path = output_dir / "training_data_v2.jsonl"
+    print(f"Saving full dataset to {full_path}...")
+    with open(full_path, 'w') as f:
+        for story in stories:
+            json.dump({"text": story}, f)
+            f.write('\n')
+    
+    # Split into train/val
+    random.shuffle(stories)
+    train_stories = stories[:1350]
+    val_stories = stories[1350:]
+    
+    # Save train set
+    train_path = output_dir / "training_data_v2_train.jsonl"
+    print(f"Saving training set ({len(train_stories)} stories) to {train_path}...")
+    with open(train_path, 'w') as f:
+        for story in train_stories:
+            json.dump({"text": story}, f)
+            f.write('\n')
+    
+    # Save validation set
+    val_path = output_dir / "training_data_v2_val.jsonl"
+    print(f"Saving validation set ({len(val_stories)} stories) to {val_path}...")
+    with open(val_path, 'w') as f:
+        for story in val_stories:
+            json.dump({"text": story}, f)
+            f.write('\n')
+    
+    print()
+    print("="*75)
+    print("COMPLETE")
+    print("="*75)
+    print()
+    print("Sample story (first 1000 chars):")
+    print("-"*75)
+    print(stories[0][:1000] + "...")
+    print("-"*75)
+
+if __name__ == "__main__":
+    main()

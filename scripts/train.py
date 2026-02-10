@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fine-tune SmolLM2-135M on boring academic papers using LoRA.
+Fine-tune SmolLM2-360M-Instruct on boring stories using LoRA.
 Supports CUDA and MPS (Mac).
 """
 
@@ -16,17 +16,17 @@ from transformers import (
     Trainer,
     DataCollatorForLanguageModeling
 )
-from peft import LoraConfig, get_peft_model, TaskType, PeftModel
+from peft import LoraConfig, get_peft_model, TaskType, PeftModel, prepare_model_for_kbit_training
 import os
 
-# Hyperparameters (as specified)
-MODEL_NAME = "HuggingFaceTB/SmolLM2-135M"
-LORA_R = 16
-LORA_ALPHA = 32
+# Hyperparameters - Updated for v2 (boring stories, larger model)
+MODEL_NAME = "HuggingFaceTB/SmolLM2-360M-Instruct"
+LORA_R = 32
+LORA_ALPHA = 64
 LORA_DROPOUT = 0.05
-EPOCHS = 3
-BATCH_SIZE = 4
-GRAD_ACCUM_STEPS = 4
+EPOCHS = 10
+BATCH_SIZE = 1
+GRAD_ACCUM_STEPS = 16
 LEARNING_RATE = 2e-4
 MAX_SEQ_LENGTH = 2048
 WARMUP_STEPS = 100
@@ -49,22 +49,33 @@ def load_training_data(data_path):
     """Load training data from JSONL."""
     print(f"📂 Loading training data from {data_path}...")
     
-    # Check if we have train/val splits
-    train_path = data_path.parent / "training_data_train.jsonl"
-    val_path = data_path.parent / "training_data_val.jsonl"
+    # Check if we have train/val splits (v2 format)
+    train_path = data_path.parent / "training_data_v2_train.jsonl"
+    val_path = data_path.parent / "training_data_v2_val.jsonl"
     
     if train_path.exists() and val_path.exists():
-        print("  Found train/val splits")
+        print("  Found v2 train/val splits")
         dataset = load_dataset('json', data_files={
             'train': str(train_path),
             'validation': str(val_path)
         })
     else:
-        print("  Loading full dataset")
-        dataset = load_dataset('json', data_files=str(data_path))
-        # Split 90/10
-        dataset = dataset['train'].train_test_split(test_size=0.1, seed=42)
-        dataset['validation'] = dataset.pop('test')
+        # Fallback to old format or full file
+        old_train = data_path.parent / "training_data_train.jsonl"
+        old_val = data_path.parent / "training_data_val.jsonl"
+        
+        if old_train.exists() and old_val.exists():
+            print("  Found v1 train/val splits")
+            dataset = load_dataset('json', data_files={
+                'train': str(old_train),
+                'validation': str(old_val)
+            })
+        else:
+            print("  Loading full dataset and splitting")
+            dataset = load_dataset('json', data_files=str(data_path))
+            # Split 90/10
+            dataset = dataset['train'].train_test_split(test_size=0.1, seed=42)
+            dataset['validation'] = dataset.pop('test')
     
     print(f"  Train samples: {len(dataset['train'])}")
     print(f"  Val samples: {len(dataset['validation'])}")
@@ -89,6 +100,10 @@ def prepare_model_and_tokenizer(device):
         device_map="auto" if device == "cuda" else None,
         trust_remote_code=True
     )
+    
+    # Enable gradient checkpointing to save VRAM
+    print("  Enabling gradient checkpointing...")
+    model.gradient_checkpointing_enable()
     
     # Move to device if not using device_map
     if device == "mps":
@@ -119,11 +134,15 @@ def tokenize_function(examples, tokenizer):
         examples["text"],
         truncation=True,
         max_length=MAX_SEQ_LENGTH,
-        padding=False,  # Will be handled by data collator
+        padding="max_length",
     )
     
     # For causal LM, labels are the same as input_ids
-    result["labels"] = result["input_ids"].copy()
+    # Replace padding token ids with -100 so they're ignored in loss
+    labels = []
+    for ids in result["input_ids"]:
+        labels.append([id if id != tokenizer.pad_token_id else -100 for id in ids])
+    result["labels"] = labels
     
     return result
 
@@ -145,11 +164,9 @@ def train_model(model, tokenizer, dataset, output_dir, device):
         desc="Tokenizing"
     )
     
-    # Data collator for language modeling
-    data_collator = DataCollatorForLanguageModeling(
-        tokenizer=tokenizer,
-        mlm=False  # Causal LM, not masked LM
-    )
+    # Use default data collator since we handle labels in tokenization
+    from transformers import default_data_collator
+    data_collator = default_data_collator
     
     # Training arguments
     training_args = TrainingArguments(
@@ -163,7 +180,8 @@ def train_model(model, tokenizer, dataset, output_dir, device):
         logging_steps=10,
         eval_strategy="steps",
         eval_steps=50,
-        save_strategy="epoch",
+        save_strategy="steps",
+        save_steps=50,
         save_total_limit=2,
         load_best_model_at_end=True,
         metric_for_best_model="eval_loss",
@@ -197,7 +215,7 @@ def train_model(model, tokenizer, dataset, output_dir, device):
     return trainer
 
 def main():
-    parser = argparse.ArgumentParser(description="Fine-tune SmolLM2 on boring papers")
+    parser = argparse.ArgumentParser(description="Fine-tune SmolLM2 on boring stories")
     parser.add_argument(
         "--device",
         choices=["auto", "cuda", "mps", "cpu"],
@@ -207,7 +225,7 @@ def main():
     parser.add_argument(
         "--data",
         type=str,
-        default="data/training_data.jsonl",
+        default="data/training_data_v2.jsonl",
         help="Path to training data"
     )
     parser.add_argument(
@@ -220,7 +238,7 @@ def main():
     args = parser.parse_args()
     
     print("=" * 60)
-    print("🎓 Boring Academic Papers - Model Training")
+    print("📖 Boring Stories - Model Training (v2)")
     print("=" * 60)
     
     # Determine device
@@ -258,8 +276,10 @@ def main():
     print(f"Model: {MODEL_NAME}")
     print(f"LoRA r={LORA_R}, alpha={LORA_ALPHA}")
     print(f"Epochs: {EPOCHS}")
+    print(f"Batch size: {BATCH_SIZE} (effective: {BATCH_SIZE * GRAD_ACCUM_STEPS})")
+    print(f"Gradient checkpointing: enabled")
     print(f"Final model saved to: {output_dir / 'final'}")
-    print("\n🎉 All done! Run test_model.py to generate papers.")
+    print("\n🎉 All done! Run test_model.py to generate boring stories.")
 
 if __name__ == "__main__":
     main()
